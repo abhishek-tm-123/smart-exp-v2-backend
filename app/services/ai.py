@@ -11,14 +11,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models.budget import Budget
 from app.schemas.budgets import BudgetCreate
-from app.schemas.transactions import TransactionCreate
+from app.schemas.transactions import TransactionCreate,TransactionUpdate
 from app.services.finance import budget_status, create_budget, spending_summary
-from app.services.transactions import create_transaction
+from app.services.transactions import create_transaction,get_transaction,update_transaction,delete_transaction
 
 
 class FinanceIntent(BaseModel):
-    action: Literal["conversation", "add_expense", "get_spending_summary", "set_budget", "get_budget_status"]
+    action: Literal[
+        "conversation",
+        "add_expense",
+        "update_expense",   # <-- NEW
+        "delete_expense",   # <-- NEW
+        "get_spending_summary",
+        "set_budget",
+        "get_budget_status"
+    ]
     reply: str = ""
+    target_id: int | None = None 
     amount: float | None = None
     category: str | None = None
     merchant: str | None = None
@@ -57,6 +66,11 @@ def _format_tool_reply(name: str, result: dict) -> str:
             return f"You have no active budgets on {result['as_of']}."
         items = "; ".join(f"{item['budget']['category']}: spent {item['spent']} of {item['budget']['amount']}, remaining {item['remaining']}" for item in result["budgets"])
         return f"Budget status for {result['as_of']}: {items}."
+    if name == "update_expense":
+        item = result["transaction"]
+        return f"Done. I updated that expense to {item['amount']} under {item['category']}."
+    if name == "delete_expense":
+        return f"Done. I removed that expense."
     return "The finance action completed."
 
 
@@ -81,6 +95,25 @@ async def _run_tool(db: AsyncSession, user_id: int, name: str, arguments: dict) 
                 item = await budget_status(db, user_id, budget)
                 budgets.append({"budget": _budget_result(budget), "spent": str(item["spent"]), "remaining": str(item["remaining"]), "percentage_used": str(item["percentage_used"])})
             return {"as_of": day.isoformat(), "budgets": budgets}
+        if name == "update_expense":
+            target_id = arguments.get("target_id")
+            if not target_id:
+                return {"error": "No transaction ID provided to update"}
+            tx = await get_transaction(db, user_id, target_id)
+            if not tx:
+                return {"error": f"Transaction #{target_id} not found"}
+            update_data = TransactionUpdate.model_validate(arguments)
+            updated = await update_transaction(db, tx, update_data)
+            return {"updated": True, "transaction": _transaction_result(updated)}
+        if name == "delete_expense":
+            target_id = arguments.get("target_id")
+            if not target_id:
+                return {"error": "No transaction ID provided to delete"}
+            tx = await get_transaction(db, user_id, target_id)
+            if not tx:
+                return {"error": f"Transaction #{target_id} not found"}
+            await delete_transaction(db, tx)
+            return {"deleted": True, "transaction_id": target_id}
         return {"error": f"Unknown action: {name}"}
     except Exception as exc:
         return {"error": str(exc)}
@@ -120,10 +153,11 @@ def _intent_arguments(intent: FinanceIntent) -> dict:
     return fields
 
 
-async def generate_finance_reply(db: AsyncSession, user_id: int, message: str) -> tuple[str, list[str]]:
+async def generate_finance_reply(db: AsyncSession, user_id: int, message: str, history_text: str = "", last_transaction_id : int | None = None) -> tuple[str, list[str],dict]:
     fast_reply = await _fast_reply(db, user_id, message)
     if fast_reply:
-        return fast_reply
+        reply_str,acts = fast_reply
+        return reply_str,acts,{}
     if not settings.GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY is not configured")
 
@@ -132,12 +166,19 @@ async def generate_finance_reply(db: AsyncSession, user_id: int, message: str) -
 
     client = genai.Client(api_key=settings.GEMINI_API_KEY)
     prompt = (
-        "Classify the user's finance message into exactly one action. Today is " + date.today().isoformat() + ". "
-        "Choose conversation for greetings, general questions, or when required action details are missing; place the answer or follow-up question in reply. "
-        "For add_expense, provide amount, category, and any known merchant, notes, and transaction_date. "
-        "For get_spending_summary, provide from_date and to_date in ISO YYYY-MM-DD. "
-        "For set_budget, provide category, amount, period_start, and period_end in ISO YYYY-MM-DD. "
-        "For get_budget_status, as_of is optional. Never invent financial results.\n\nUser: " + message
+    f"Classify the user's finance message into exactly one action. Today is {date.today().isoformat()}.\n"
+    f"Conversation History:\n{history_text or 'None'}\n\n"
+    f"Context: Most recent transaction ID is {last_transaction_id}.\n\n"
+    "Instructions:\n"
+    "- Choose 'conversation' for greetings or general questions; put the reply in 'reply'.\n"
+    "- For 'add_expense', provide amount, category, and any known merchant, notes, and transaction_date.\n"
+    "- For 'update_expense', set target_id to the most recent transaction ID (or specific ID requested) and provide updated amount/category/merchant.\n"
+    "- For 'delete_expense', set target_id to the transaction ID to delete.\n"
+    "- For 'get_spending_summary', provide from_date and to_date in ISO YYYY-MM-DD.\n"
+    "- For 'set_budget', provide category, amount, period_start, and period_end in ISO YYYY-MM-DD.\n"
+    "- For 'get_budget_status', as_of is optional.\n"
+    "- Never invent financial results.\n\n"
+    f"User: {message}"
     )
 
     models_to_try = [settings.GEMINI_MODEL, "gemini-3.1-flash-lite", "gemini-flash-latest"]
@@ -167,7 +208,7 @@ async def generate_finance_reply(db: AsyncSession, user_id: int, message: str) -
             break
 
     if not response_text:
-        return "I'm sorry, but my AI service is currently experiencing high demand or rate limits. Please try again in a moment.", []
+        return "I'm sorry, but my AI service is currently experiencing high demand or rate limits. Please try again in a moment.", [],{}
 
     try:
         intent = FinanceIntent.model_validate_json(response_text)
@@ -175,6 +216,10 @@ async def generate_finance_reply(db: AsyncSession, user_id: int, message: str) -
         return "I received an invalid response from the AI service. Please try again.", []
 
     if intent.action == "conversation":
-        return intent.reply or "How can I help with your finances?", []
+        return intent.reply or "How can I help with your finances?", [],{}
     result = await _run_tool(db, user_id, intent.action, _intent_arguments(intent))
-    return _format_tool_reply(intent.action, result), [intent.action]
+    # Extract transaction_id for context metadata if transaction was created or updated:
+    metadata = {}
+    if "transaction" in result and "id" in result["transaction"]:
+        metadata["transaction_id"] = result["transaction"]["id"]
+    return _format_tool_reply(intent.action, result), [intent.action],metadata
