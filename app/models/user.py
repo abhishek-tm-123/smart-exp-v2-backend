@@ -36,4 +36,5 @@ class User(Base):
         "Transaction", back_populates="user", cascade="all, delete-orphan"
     )
     budgets = relationship("Budget", back_populates="user", cascade="all, delete-orphan")
+    conversations = relationship("Conversation", back_populates="user", cascade="all, delete-orphan")
             
