@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.transaction import Transaction
 from app.schemas.transactions import TransactionCreate, TransactionUpdate
+from app.services.embeddings import build_transaction_chunk, embed_text
 
 
 async def list_transactions(db: AsyncSession, user_id: int, transaction_type: Optional[str] = None, category: Optional[str] = None, from_date: Optional[date] = None, to_date: Optional[date] = None) -> list[Transaction]:
@@ -33,6 +34,15 @@ async def create_transaction(db: AsyncSession, user_id: int, data: TransactionCr
     db.add(transaction)
     await db.commit()
     await db.refresh(transaction)
+
+    # --- RAG: auto-generate and store embedding ---
+    chunk = build_transaction_chunk(transaction)
+    vector = await embed_text(chunk)
+    if vector is not None:
+        transaction.embedding = vector
+        await db.commit()
+        await db.refresh(transaction)
+
     return transaction
 
 
@@ -41,6 +51,15 @@ async def update_transaction(db: AsyncSession, transaction: Transaction, data: T
         setattr(transaction, field, value)
     await db.commit()
     await db.refresh(transaction)
+
+    # --- RAG: regenerate embedding after any field change ---
+    chunk = build_transaction_chunk(transaction)
+    vector = await embed_text(chunk)
+    if vector is not None:
+        transaction.embedding = vector
+        await db.commit()
+        await db.refresh(transaction)
+
     return transaction
 
 

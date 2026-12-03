@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     GEMINI_API_KEY: str | None = None
     GEMINI_MODEL: str = "gemini-3.8-flash"
+    CORS_ORIGINS: list[str] = ["*"]
+    SQL_ECHO: bool = False
 
     model_config = SettingsConfigDict(
         env_file=".env",

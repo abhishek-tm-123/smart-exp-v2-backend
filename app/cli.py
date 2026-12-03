@@ -143,6 +143,7 @@ class SmartExpCLI:
                 self.login()
             elif command == "/logout":
                 self.token = None
+                self.conversation_id = None
                 print("Signed out.")
             elif command == "/me":
                 self.profile()

@@ -6,6 +6,7 @@ from app.api.routes.auth import router as auth_router
 from app.api.routes.expenses import router as expense_router
 from app.api.routes.budgets import router as budget_router
 from app.api.routes.chat import router as chat_router
+from app.core.config import settings
 from app.db.session import engine
 
 app = FastAPI(
@@ -17,7 +18,7 @@ app = FastAPI(
 # Enable CORS for frontend applications
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -38,5 +39,4 @@ def health_check():
 async def db_test():
     async with engine.begin() as connection:
         result = await connection.execute(text("SELECT 1"))
-        return {"database": result.scalar()}
         return {"database": result.scalar()}
