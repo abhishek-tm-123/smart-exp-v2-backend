@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, DateTime, ForeignKey, Numeric, String, func
+from sqlalchemy import Date, DateTime, ForeignKey, Index, Numeric, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -19,3 +19,13 @@ class Budget(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 
     user = relationship("User", back_populates="budgets")
+
+
+Index(
+    "uq_budgets_user_category_period",
+    Budget.user_id,
+    func.lower(Budget.category),
+    Budget.period_start,
+    Budget.period_end,
+    unique=True,
+)

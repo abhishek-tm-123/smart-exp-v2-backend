@@ -24,6 +24,9 @@ class UserResponse(BaseModel):
     name: str
     email: str
     created_at: Optional[datetime] = None
-
     model_config = ConfigDict(from_attributes=True)
     
+    
+class SignUpResponse(BaseModel):
+    user : UserResponse
+    access_token : str

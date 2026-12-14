@@ -12,7 +12,6 @@ class SmartExpCLI:
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url.rstrip("/")
         self.token: str | None = None
-        self.conversation_id: int | None = None
 
     @property
     def headers(self) -> dict[str, str]:
@@ -57,15 +56,11 @@ class SmartExpCLI:
             return
         print("Jarvis is thinking...")
         result = self.request(
-            "POST", 
-            "/chat/", 
-            json={
-                "message": message,
-                "conversation_id": self.conversation_id  # <-- Send current session ID
-            }
+            "POST",
+            "/chat/",
+            json={"message": message},
         )
         if result:
-            self.conversation_id = result.get("conversation_id")  # <-- Remember session ID for next message
             print(f"Jarvis: {result['reply']}")
             if result.get("actions"):
                 print(f"Actions: {', '.join(result['actions'])}")
@@ -143,7 +138,6 @@ class SmartExpCLI:
                 self.login()
             elif command == "/logout":
                 self.token = None
-                self.conversation_id = None
                 print("Signed out.")
             elif command == "/me":
                 self.profile()

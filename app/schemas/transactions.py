@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.utils.date_ranges import local_today
+
 
 class TransactionCreate(BaseModel):
     amount: Decimal = Field(..., gt=0, max_digits=12, decimal_places=2)
@@ -11,7 +13,7 @@ class TransactionCreate(BaseModel):
     category: str = Field(..., min_length=1, max_length=100)
     merchant: str | None = Field(default=None, max_length=150)
     notes: str | None = Field(default=None, max_length=2000)
-    transaction_date: date = Field(default_factory=date.today)
+    transaction_date: date = Field(default_factory=local_today)
 
 
 class TransactionUpdate(BaseModel):

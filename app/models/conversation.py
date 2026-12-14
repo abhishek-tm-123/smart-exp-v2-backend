@@ -1,6 +1,6 @@
 from datetime import datetime
 from app.db.base import Base
-from sqlalchemy import ForeignKey,Text,String,DateTime,func
+from sqlalchemy import ForeignKey, Text, String, DateTime, UniqueConstraint, func
 from sqlalchemy.orm import Mapped,mapped_column,relationship
 from sqlalchemy import Enum as SQLAlchemyEnum
 from sqlalchemy.dialects.postgresql import JSONB
@@ -11,7 +11,8 @@ class MessageRole(str, Enum):
     ASSISTANT = "assistant"
     
 class Conversation(Base):
-    __tablename__= "conversations"
+    __tablename__ = "conversations"
+    __table_args__ = (UniqueConstraint("user_id", name="uq_conversations_user_id"),)
     
     id: Mapped[int] = mapped_column(primary_key=True,index=True)
     
@@ -29,8 +30,13 @@ class Conversation(Base):
         DateTime,onupdate=func.now(),nullable=False,server_default=func.now()
     )
     
-    user = relationship("User",back_populates="conversations")
-    messages = relationship("Message", back_populates="conversation", cascade="all, delete-orphan", order_by="Message.created_at")
+    user = relationship("User", back_populates="conversation")
+    messages = relationship(
+        "Message",
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by="Message.created_at, Message.id",
+    )
     
     
 class Message(Base):

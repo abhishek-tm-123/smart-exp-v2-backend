@@ -5,7 +5,7 @@ from app.api.deps import get_current_user
 from app.core.security import create_access_token
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.auth import LoginRequest, SignupRequest, TokenResponse, UserResponse
+from app.schemas.auth import LoginRequest, SignupRequest, TokenResponse,SignUpResponse,UserResponse
 from app.services.auth import authenticate_user, create_user, get_user_by_email
 
 router = APIRouter(
@@ -16,14 +16,14 @@ router = APIRouter(
 
 @router.post(
     "/signup",
-    response_model=UserResponse,
+    response_model=SignUpResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register a new user",
 )
 async def signup(
     data: SignupRequest,
     db: AsyncSession = Depends(get_db),
-) -> UserResponse:
+) -> SignUpResponse:
     """Register a new user, hash password, and return safe user details."""
     existing_user = await get_user_by_email(db, data.email)
     if existing_user:
@@ -33,7 +33,11 @@ async def signup(
         )
 
     user = await create_user(db, data)
-    return user
+    
+    access_token = create_access_token(subject=user.id)
+    
+    
+    return SignUpResponse(user=user,access_token=access_token)
 
 
 @router.post(

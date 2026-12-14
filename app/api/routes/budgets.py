@@ -10,6 +10,7 @@ from app.models.budget import Budget
 from app.models.user import User
 from app.schemas.budgets import BudgetCreate, BudgetResponse, BudgetStatus
 from app.services.finance import budget_status, create_budget
+from app.utils.date_ranges import local_today
 
 router = APIRouter(prefix="/budgets", tags=["Budgets"])
 
@@ -27,7 +28,7 @@ async def list_budgets(db: AsyncSession = Depends(get_db), current_user: User = 
 
 @router.get("/status", response_model=list[BudgetStatus])
 async def get_budget_status(as_of: date | None = Query(default=None), db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)) -> list[BudgetStatus]:
-    day = as_of or date.today()
+    day = as_of or local_today()
     result = await db.execute(select(Budget).where(Budget.user_id == current_user.id, Budget.period_start <= day, Budget.period_end >= day).order_by(Budget.category))
     statuses = [await budget_status(db, current_user.id, budget) for budget in result.scalars().all()]
     return [BudgetStatus.model_validate({**item["budget"].__dict__, **{k: item[k] for k in ("spent", "remaining", "percentage_used")}}) for item in statuses]
